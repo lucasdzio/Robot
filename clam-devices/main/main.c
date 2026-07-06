@@ -335,7 +335,7 @@ static void print_identity(void)
 // ============================================================
 //  WEB + QR
 // ============================================================
-static char s_svg[32768];
+static char s_svg[65536];
 static size_t s_svg_len;
 
 static void svg_append(const char *s)
@@ -383,8 +383,11 @@ static void build_qr_svg(const char *text)
 
 static esp_err_t root_get_handler(httpd_req_t *req)
 {
-    char payload[96];
-    snprintf(payload, sizeof(payload), "{\"id\":\"%s\",\"code\":\"%s\"}", device_id, claim_code);
+    char pub_b64[80];
+    b64_encode(ed_pub, sizeof(ed_pub), pub_b64, sizeof(pub_b64));
+
+    char payload[256];
+    snprintf(payload, sizeof(payload), "{\"id\":\"%s\",\"code\":\"%s\",\"pub\":\"%s\"}", device_id, claim_code, pub_b64);
     build_qr_svg(payload);
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -577,7 +580,7 @@ static void mqtt_app_start(void)
 
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = uri,
-        .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
+        // .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
         .credentials.username = g_mqtt_user,
         .credentials.client_id = g_mqtt_client[0] ? g_mqtt_client : device_id,
         .credentials.authentication.password = g_mqtt_pass,
