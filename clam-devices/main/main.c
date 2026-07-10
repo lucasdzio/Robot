@@ -555,14 +555,34 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
                  device_id, FIRMWARE_VERSION);
         if (g_mqtt_topic[0]) {
             esp_mqtt_client_publish(event->client, g_mqtt_topic, msg, 0, 1, 1);
+            // Subscribe topic lenh (backend publish command vao cung topic_signal).
+            esp_mqtt_client_subscribe(event->client, g_mqtt_topic, 1);
+            ESP_LOGI(TAG, "Da subscribe topic lenh: %s", g_mqtt_topic);
         }
         break;
     }
+    case MQTT_EVENT_DATA:
+        // Nhan lenh tu backend (app -> device). Firmware claim chi log ra;
+        // firmware robot day du se parse "type"/"payload" de dieu khien phan cung.
+        ESP_LOGI(TAG, ">>> NHAN LENH [topic=%.*s]:", event->topic_len, event->topic);
+        ESP_LOGI(TAG, "    %.*s", event->data_len, event->data);
+        break;
     case MQTT_EVENT_DISCONNECTED:
         ESP_LOGW(TAG, "MQTT roi ket noi (se tu noi lai)");
         break;
     case MQTT_EVENT_ERROR:
         ESP_LOGE(TAG, "MQTT loi ket noi EMQX");
+        if (event->error_handle) {
+            ESP_LOGE(TAG,
+                     "  error_type=%d tls_last_err=0x%x tls_stack_err=0x%x "
+                     "cert_flags=0x%x sock_errno=%d conn_return=%d",
+                     event->error_handle->error_type,
+                     event->error_handle->esp_tls_last_esp_err,
+                     event->error_handle->esp_tls_stack_err,
+                     event->error_handle->esp_tls_cert_verify_flags,
+                     event->error_handle->esp_transport_sock_errno,
+                     event->error_handle->connect_return_code);
+        }
         break;
     default:
         break;
@@ -580,7 +600,7 @@ static void mqtt_app_start(void)
 
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = uri,
-        // .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
+        .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
         .credentials.username = g_mqtt_user,
         .credentials.client_id = g_mqtt_client[0] ? g_mqtt_client : device_id,
         .credentials.authentication.password = g_mqtt_pass,
@@ -597,6 +617,12 @@ static void mqtt_app_start(void)
 #define HTTP_RESP_MAX 1024
 static char s_http_resp[HTTP_RESP_MAX];
 static int  s_http_resp_len;
+
+// GTS Root R4 (nhung tu main/gts_root_r4.pem qua EMBED_TXTFILES).
+// Backend services.runagent.io (Google Trust Services) gui chuoi cert cross-sign
+// len 'GlobalSign Root CA' (root cu, KHONG co trong esp_crt_bundle) -> bundle bao
+// X509_FATAL_ERROR. Pin thang GTS Root R4 (issuer that su cua GTS WE1) de xac thuc.
+extern const uint8_t gts_root_r4_pem_start[] asm("_binary_gts_root_r4_pem_start");
 
 static esp_err_t http_evt(esp_http_client_event_t *e)
 {
@@ -653,7 +679,7 @@ static esp_err_t do_complete_claim(void)
     esp_http_client_config_t cfg = {
         .url = url,
         .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .cert_pem = (const char *)gts_root_r4_pem_start,
         .timeout_ms = 12000,
         .event_handler = http_evt,
     };

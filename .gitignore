@@ -25,3 +25,7 @@ esp-idf/
 *.ntvs*
 *.njsproj
 *.sln
+
+# Secrets / local env
+.env
+.env.local
